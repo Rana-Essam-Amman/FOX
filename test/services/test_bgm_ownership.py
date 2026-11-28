@@ -314,3 +314,39 @@ def test_random_local_task_excludes_api_owned_uploads(tmp_path, monkeypatch):
     ) == str(local_path)
     assert selected_from == [str(local_path)]
     assert str(api_path) not in selected_from
+
+
+
+def test_non_video_task_record_cannot_use_unowned_bgm(tmp_path, monkeypatch):
+    store = isolate_ownership(monkeypatch)
+    import app.services.video as video
+    import app.services.bgm as bgm_service
+
+    upload_dir = tmp_path / "bgm"
+    upload_dir.mkdir()
+    local_name = "local-upload-1234567890123456.mp3"
+    (upload_dir / local_name).write_bytes(b"local-audio")
+    store.create(
+        TaskOwnershipRecord(
+            task_id="not-a-video-task",
+            owner_id="api-user",
+            created_at=datetime.now(UTC),
+            kind=BGM_KIND,
+            metadata={},
+        )
+    )
+    monkeypatch.setattr(bgm_service, "uploaded_bgm_dir", lambda: str(upload_dir))
+    monkeypatch.setattr(
+        bgm_service,
+        "resolve_builtin_bgm_file",
+        lambda filename: (_ for _ in ()).throw(ValueError("not a preset")),
+    )
+
+    try:
+        video.get_bgm_file(
+            bgm_type="custom", bgm_file=local_name, task_id="not-a-video-task"
+        )
+    except ValueError as exc:
+        assert "valid video owner" in str(exc)
+    else:
+        raise AssertionError("non-video ownership must not use local fallback")

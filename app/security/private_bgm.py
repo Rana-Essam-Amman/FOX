@@ -122,3 +122,54 @@ def resolve_owned_bgm(
     except (ValueError, OSError):
         return None
     return resolved_path if os.path.isfile(resolved_path) else None
+
+
+
+def resolve_unowned_bgm(filename: str, storage_dir: str) -> str | None:
+    """Resolve a legacy/local upload only when no ownership record exists.
+
+    This is reserved for trusted local WebUI/CLI tasks, which predate API
+    ownership records. API workers authorize a video-task ownership record
+    before entering the generation pipeline, and therefore never use this
+    fallback. A file with any ownership record is excluded, even if the caller
+    has no owner context.
+    """
+    if (
+        not isinstance(filename, str)
+        or not filename
+        or filename != os.path.basename(filename)
+        or filename.startswith(".")
+    ):
+        return None
+    try:
+        from app.services import bgm as bgm_service
+
+        if os.path.splitext(filename)[1].lower() not in bgm_service.SUPPORTED_BGM_EXTENSIONS:
+            return None
+        if ownership_store.get(filename) is not None:
+            return None
+        resolved_path = file_security.resolve_path_within_directory(
+            storage_dir, filename
+        )
+    except Exception:
+        # Ownership-store failures must not turn the local compatibility path
+        # into an authorization bypass.
+        return None
+    return resolved_path if os.path.isfile(resolved_path) else None
+
+
+def list_unowned_bgm(storage_dir: str) -> list[str]:
+    """List only unowned local uploads for trusted WebUI/CLI task contexts."""
+    try:
+        entries = os.scandir(storage_dir)
+    except OSError:
+        return []
+    paths: list[str] = []
+    with entries:
+        for entry in entries:
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            resolved = resolve_unowned_bgm(entry.name, storage_dir)
+            if resolved:
+                paths.append(resolved)
+    return sorted(paths, key=lambda value: (os.path.basename(value).casefold(), value))

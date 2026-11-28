@@ -96,8 +96,11 @@ def get_video_task_owner(task_id: str | None) -> str | None:
     if not task_id:
         return None
     record = ownership_store.get(task_id)
-    if record is None or record.kind != "video":
+    if record is None:
+        # Only trusted local WebUI/CLI task contexts have no API ownership row.
         return None
+    if record.kind != "video" or not record.owner_id:
+        raise ValueError("task ownership record is not a valid video owner")
     return record.owner_id
 
 

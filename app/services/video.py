@@ -900,7 +900,9 @@ def get_bgm_file(
     from app.security.private_bgm import (
         get_video_task_owner,
         list_owned_bgm,
+        list_unowned_bgm,
         resolve_owned_bgm,
+        resolve_unowned_bgm,
     )
 
     owner_id = get_video_task_owner(task_id)
@@ -908,12 +910,11 @@ def get_bgm_file(
         try:
             return bgm_service.resolve_builtin_bgm_file(os.path.basename(bgm_file))
         except ValueError:
+            upload_dir = bgm_service.uploaded_bgm_dir()
             owned_file = (
-                resolve_owned_bgm(
-                    owner_id, bgm_file, bgm_service.uploaded_bgm_dir()
-                )
+                resolve_owned_bgm(owner_id, bgm_file, upload_dir)
                 if owner_id
-                else None
+                else resolve_unowned_bgm(bgm_file, upload_dir)
             )
             if owned_file:
                 return owned_file
@@ -922,16 +923,18 @@ def get_bgm_file(
 
     if bgm_type == "random":
         files = bgm_service.list_builtin_bgm_files()
+        upload_dir = bgm_service.uploaded_bgm_dir()
         if owner_id:
-            upload_dir = bgm_service.uploaded_bgm_dir()
             for entry in list_owned_bgm(owner_id, upload_dir):
                 owned_file = resolve_owned_bgm(
                     owner_id, entry["file"], upload_dir
                 )
                 if owned_file:
                     files.append(owned_file)
-        # Never select from the shared upload directory. Missing ownership
-        # fails closed to built-in presets only.
+        else:
+            # Local WebUI/CLI tasks have no API ownership record. Preserve
+            # their own legacy uploads, but never expose API-owned objects.
+            files.extend(list_unowned_bgm(upload_dir))
         if not files:
             logger.warning("no owner-accessible background music files found")
             return ""
